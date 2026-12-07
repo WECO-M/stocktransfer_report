@@ -127,6 +127,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: .38; }
 .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .switch.on { background: var(--swims); }
 .switch.on::after { left: 18px; }
+.switch:disabled { opacity: .45; cursor: not-allowed; }
+.tickrow:has(input:disabled) { opacity: .6; cursor: not-allowed; }
 .chip {
   display: inline-flex; align-items: center; gap: 5px; border-radius: 6px; padding: 3px 9px;
   font-size: 12.5px; font-weight: 500; border: 1px solid var(--rule); background: var(--surface); color: var(--ink-2);
@@ -1957,7 +1959,7 @@ function roleOptions(current) {
   if (current && !opts.some(o => o[0] === current)) opts.push([current, roleName(current) + " (inactive role)"]);
   return opts;
 }
-function storePicker(selected, countries, brands) {
+function storePicker(selected, countries, brands, locked) {
   const set = new Set(selected || []);
   const wrap = h("div", { style: { display: "grid", gap: "2px", maxHeight: "260px", overflowY: "auto", border: "1px solid var(--rule)", borderRadius: "8px", padding: "0 6px 8px" } });
   const draw = () => {
@@ -1966,13 +1968,13 @@ function storePicker(selected, countries, brands) {
     const count = h("span", { class: "muted", style: { marginRight: "auto" } });
     const upd = () => { count.textContent = all.filter(x => set.has(x)).length + " of " + all.length + " ticked"; };
     const tool = h("div", { class: "pickbar" }, count,
-      h("button", { type: "button", class: "btn sm", onclick: () => { all.forEach(x => set.add(x)); draw(); } }, "Select all"),
-      h("button", { type: "button", class: "btn sm", onclick: () => { all.forEach(x => set.delete(x)); draw(); } }, "Clear"));
+      h("button", { type: "button", class: "btn sm", disabled: !!locked, onclick: () => { all.forEach(x => set.add(x)); draw(); } }, "Select all"),
+      h("button", { type: "button", class: "btn sm", disabled: !!locked, onclick: () => { all.forEach(x => set.delete(x)); draw(); } }, "Clear"));
     upd();
     wrap.replaceChildren(tool, ...shown.flatMap(({ c, list }) => [h("div", { class: "eyebrow", style: { margin: "8px 4px 2px" } }, c.name),
       ...list.map(s =>
         h("label", { class: "tickrow" },
-          h("input", { type: "checkbox", checked: set.has(s.code), onchange: e => { e.target.checked ? set.add(s.code) : set.delete(s.code); upd(); } }), h("span", { class: "mono" }, s.code), h("span", { class: "muted" }, s.name)))]));
+          h("input", { type: "checkbox", checked: set.has(s.code), disabled: !!locked, onchange: e => { e.target.checked ? set.add(s.code) : set.delete(s.code); upd(); } }), h("span", { class: "mono" }, s.code), h("span", { class: "muted" }, s.name)))]));
     if (!all.length) wrap.append(h("span", { class: "muted", style: { padding: "8px 4px" } }, brands && brands() && !brands().length && countries().length ? "Tick a brand first." : "Tick a country first."));
   };
   draw();
@@ -1986,20 +1988,22 @@ function openUserEditor(u) {
   const email = h("input", { type: "email", value: u ? u.email : "", disabled: !isNew, placeholder: "name@iora.com.my" });
   const name = h("input", { type: "text", value: u ? u.name || "" : "" });
   const pw = h("input", { type: "text", value: isNew ? genPassword() : "", autocomplete: "off" });
-  const roleSel = h("select", { disabled: isSelf || guarded }, roleOptions(u ? u.role : null).map(([v, t]) => h("option", { value: v, selected: (u ? u.role : "ops") === v }, t)));
+  // Your own access and protected accounts are read-only here (the rules refuse those changes anyway).
+  const lockAccess = !!(isSelf || guarded);
+  const roleSel = h("select", { disabled: lockAccess }, roleOptions(u ? u.role : null).map(([v, t]) => h("option", { value: v, selected: (u ? u.role : "ops") === v }, t)));
   const cSet = new Set(u ? u.countries || [] : ["SG"]);
   const bSet = new Set(u ? u.brands || [] : []);
-  const allBrands = h("button", { class: "switch " + (!u || u.allBrands !== false ? "on" : ""), type: "button", onclick: e => { e.target.classList.toggle("on"); brandBox.style.display = e.target.classList.contains("on") ? "none" : "flex"; picker.redraw(); } });
-  const picker = storePicker(u ? u.stores : [], () => [...cSet], () => allBrands.classList.contains("on") ? null : [...bSet]);
+  const allBrands = h("button", { class: "switch " + (!u || ownerRow || u.allBrands !== false ? "on" : ""), type: "button", disabled: lockAccess, onclick: e => { e.target.classList.toggle("on"); brandBox.style.display = e.target.classList.contains("on") ? "none" : "flex"; picker.redraw(); } });
+  const picker = storePicker(u ? u.stores : [], () => [...cSet], () => allBrands.classList.contains("on") ? null : [...bSet], lockAccess);
   const brandBox = h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px" } }, BRAND_ORDER.map(b => h("label", { class: "tickrow", style: { border: "1px solid var(--rule)", paddingRight: "14px" } },
-    h("input", { type: "checkbox", checked: bSet.has(b), onchange: e => { e.target.checked ? bSet.add(b) : bSet.delete(b); picker.redraw(); } }), BRAND_LABEL[b])));
+    h("input", { type: "checkbox", checked: bSet.has(b), disabled: lockAccess, onchange: e => { e.target.checked ? bSet.add(b) : bSet.delete(b); picker.redraw(); } }), BRAND_LABEL[b])));
   brandBox.style.display = allBrands.classList.contains("on") ? "none" : "flex";
-  const allStores = h("button", { class: "switch " + (!u || u.allStores !== false ? "on" : ""), type: "button", onclick: e => { e.target.classList.toggle("on"); picker.el.style.display = e.target.classList.contains("on") ? "none" : "grid"; } });
+  const allStores = h("button", { class: "switch " + (!u || ownerRow || u.allStores !== false ? "on" : ""), type: "button", disabled: lockAccess, onclick: e => { e.target.classList.toggle("on"); picker.el.style.display = e.target.classList.contains("on") ? "none" : "grid"; } });
   picker.el.style.display = allStores.classList.contains("on") ? "none" : "grid";
   const countries = h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px" } }, COUNTRIES.map(c => h("label", { class: "tickrow", style: { border: "1px solid var(--rule)", paddingRight: "14px" } },
-    h("input", { type: "checkbox", checked: cSet.has(c.id), disabled: isSelf, onchange: e => { e.target.checked ? cSet.add(c.id) : cSet.delete(c.id); picker.redraw(); } }), c.name)));
-  const active = h("button", { class: "switch " + (!u || u.active !== false ? "on" : ""), type: "button", disabled: isSelf, onclick: e => e.target.classList.toggle("on") });
-  const locked = h("button", { class: "switch " + (u && u.locked ? "on" : ""), type: "button", disabled: isSelf, onclick: e => e.target.classList.toggle("on") });
+    h("input", { type: "checkbox", checked: cSet.has(c.id) || ownerRow, disabled: lockAccess, onchange: e => { e.target.checked ? cSet.add(c.id) : cSet.delete(c.id); picker.redraw(); } }), c.name)));
+  const active = h("button", { class: "switch " + (!u || u.active !== false ? "on" : ""), type: "button", disabled: lockAccess, onclick: e => e.target.classList.toggle("on") });
+  const locked = h("button", { class: "switch " + (u && u.locked ? "on" : ""), type: "button", disabled: lockAccess, onclick: e => e.target.classList.toggle("on") });
   const sendReset = h("input", { type: "checkbox", checked: true });
   const err = h("div", { class: "err" }), ok = h("div", { class: "ok" });
   let approveAnyway = false;
